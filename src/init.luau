@@ -96,20 +96,26 @@ end
 	return nil
 end
 
-@native local function getBindNameFromKeyCode(mainKey: Enum.KeyCode, binds: Binds): string?
-	for bindName, bind in binds do
-		if bindName ~= "UIButton" and bind.KeyCode == mainKey then
-			return bindName
-		end
-	end
-
-	return nil
-end
-
 local IIAS = {} :: IllusionIAS
 IIAS.contextedBinds = {}
 
 local activeBinds: { [string]: BindingObject } = {}
+local bindContextSetters: { [string]: (boolean) -> () } = {}
+
+local function evaluateActionContexts(actionName: string)
+	local setter = bindContextSetters[actionName]
+	if not setter then return end
+
+	local shouldEnable = true
+	for _, ctx in IIAS.contextedBinds do
+		if ctx.Members[actionName] and not ctx.Enabled then
+			shouldEnable = false
+			break
+		end
+	end
+
+	setter(shouldEnable)
+end
 
 function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	if activeBinds[name] then return activeBinds[name] end
@@ -196,6 +202,8 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	local _PrevBinds = BindUtils.Clone(self.Binds)
 
 	local destroyed = false
+	local _ManualEnabled = true
+	local _ContextEnabled = true
 	local _ToggleState = false
 	local _CooldownUntil = 0
 	local _ManualCooldown = false
@@ -214,8 +222,37 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	local _BufferedVariant: variant? = nil
 
 	local blockedPresses: { [string]: boolean } = {}
+	local heldBinds: { [string]: boolean } = {}
 	local uiButtonDestroyConn: RBXScriptConnection? = nil
 	local uiModifierDestroyConn: RBXScriptConnection? = nil
+
+	local _CompositeDirections = {
+		Up = Enum.KeyCode.None,
+		Down = Enum.KeyCode.None,
+		Left = Enum.KeyCode.None,
+		Right = Enum.KeyCode.None,
+		Forward = Enum.KeyCode.None,
+		Backward = Enum.KeyCode.None,
+	}
+
+	local function hasCompositeDirections(): boolean
+		return _CompositeDirections.Up ~= Enum.KeyCode.None
+			or _CompositeDirections.Down ~= Enum.KeyCode.None
+			or _CompositeDirections.Left ~= Enum.KeyCode.None
+			or _CompositeDirections.Right ~= Enum.KeyCode.None
+			or _CompositeDirections.Forward ~= Enum.KeyCode.None
+			or _CompositeDirections.Backward ~= Enum.KeyCode.None
+	end
+
+	local function applyCompositeDirections(binding: InputBinding)
+		if InputType == Enum.InputActionType.Bool or InputType == Enum.InputActionType.ViewportPosition then return end
+		binding.Up = _CompositeDirections.Up
+		binding.Down = _CompositeDirections.Down
+		binding.Left = _CompositeDirections.Left
+		binding.Right = _CompositeDirections.Right
+		binding.Forward = _CompositeDirections.Forward
+		binding.Backward = _CompositeDirections.Backward
+	end
 
 	local function fire(value: variant, pressed: boolean)
 		if not self.Enabled then return end
@@ -230,11 +267,48 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		end
 	end
 
+	local function deactivateActiveState()
+		if _ActiveBindName ~= nil or self.Active ~= variantBaseValue or _ToggleState then
+			_ActiveBindName = nil
+			_ActiveMainKey = Enum.KeyCode.None
+			_ToggleState = false
+			fire(variantBaseValue, false)
+		end
+	end
+
+	local function updateEffectiveEnabled()
+		local effective = _ManualEnabled and _ContextEnabled
+		if self.Enabled == effective then return end
+		self.Enabled = effective
+
+		if not effective then
+			self.Active = variantBaseValue
+			_ActiveBindName = nil
+			_ActiveMainKey = Enum.KeyCode.None
+			_ToggleState = false
+			_Buffered = false
+			_BufferedBindName = nil
+			_BufferedKey = Enum.KeyCode.None
+			_BufferedVariant = nil
+			_TapCount = 0
+			table.clear(blockedPresses)
+			table.clear(heldBinds)
+			self.Activated:Fire(variantBaseValue, false)
+			self.Ended:Fire(variantBaseValue, false)
+		end
+
+		if InputContext then
+			InputContext.Enabled = effective
+		end
+	end
+
 	local function isCooldownActive(): boolean
 		if _ManualCooldown then return true end
 		if self.Cooldown.Value > 0 and os.clock() < _CooldownUntil then return true end
 		return false
 	end
+
+	local tryConsumeBuffer: () -> boolean
 
 	local function checkCooldownBegan()
 		if _IsOnCooldown then return end
@@ -252,6 +326,7 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 			_CooldownTimer = nil
 		end
 		self.Cooldown.Completed:Fire(false, false)
+		tryConsumeBuffer()
 	end
 
 	local function startTimedCooldown(duration: number)
@@ -272,8 +347,8 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		end)
 	end
 
-	local function tryConsumeBuffer(): boolean
-		if not _Buffered then return false end
+	tryConsumeBuffer = function(): boolean
+		if not _Buffered or not self.Enabled then return false end
 
 		local now = os.clock()
 		if (now - _BufferedTime) > self.InputBufferTime then
@@ -304,6 +379,9 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		_BufferedKey = Enum.KeyCode.None
 		_BufferedVariant = nil
 
+		blockedPresses[bufferedBind] = nil
+		local isStillHeld = heldBinds[bufferedBind] == true
+
 		_ActiveBindName = bufferedBind
 		if bufferedBind ~= "UIButton" then
 			_ActiveMainKey = keyEnum
@@ -317,11 +395,22 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		if self.Hold then
 			fire(activeValue, true)
 			if self.Cooldown.Value > 0 then startTimedCooldown(self.Cooldown.Value) end
+			if not isStillHeld then
+				_ActiveBindName = nil
+				_ActiveMainKey = Enum.KeyCode.None
+				_ToggleState = false
+				fire(inactiveValue, false)
+			end
 			return true
 		else
 			_ToggleState = not _ToggleState
 			fire(if _ToggleState then activeValue else inactiveValue, true)
 			if _ToggleState and self.Cooldown.Value > 0 then startTimedCooldown(self.Cooldown.Value) end
+			if not isStillHeld then
+				fire(if _ToggleState then self.Active else inactiveValue, false)
+				_ActiveBindName = nil
+				_ActiveMainKey = Enum.KeyCode.None
+			end
 			return true
 		end
 	end
@@ -338,6 +427,49 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		binding.ReleasedThreshold = self.ReleasedThreshold
 		binding.PointerIndex = self.PointerIndex
 		binding.ClampMagnitudeToOne = self.ClampMagnitudeToOne
+	end
+
+	local function syncUIBinding()
+		local uiAction = InputContext and InputContext:FindFirstChild("UIButton")
+		if not uiAction or not uiAction:IsA("InputAction") then return end
+
+		local oldBinding = uiAction:FindFirstChildOfClass("InputBinding")
+		local uiBindData = self.Binds.UIButton
+		local btn = self.UIButton
+		local mod = self.UIModifier
+
+		if oldBinding then
+			local needsRecreate = (btn == nil and oldBinding.UIButton ~= nil)
+				or (mod == nil and oldBinding.UIModifier ~= nil)
+
+			if needsRecreate then
+				oldBinding:Destroy()
+				oldBinding = nil
+			end
+		end
+
+		local binding = oldBinding
+		if not binding then
+			local newBinding = Instance.new("InputBinding")
+			newBinding.Name = "InputBinding"
+			newBinding.Parent = uiAction
+			binding = newBinding
+		end
+
+		if btn then
+			binding.UIButton = btn
+		end
+		if mod then
+			binding.UIModifier = mod
+		end
+		if uiBindData then
+			binding.DisplayName = uiBindData.DisplayName or ""
+			if uiBindData.DisplayImage then
+				binding.DisplayImage = uiBindData.DisplayImage
+			end
+			binding.Type = uiBindData.Type or Enum.InputBindingType.Automatic
+		end
+		applyBindingProperties(binding)
 	end
 
 	local function updateAllBindingsProperties()
@@ -371,7 +503,37 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 					local activeValue = if InputType == Enum.InputActionType.Bool then true else variant
 					local inactiveValue = variantBaseValue
 
+					local wasHeld = heldBinds[bindName] == true
 					if pressed then
+						heldBinds[bindName] = true
+					else
+						heldBinds[bindName] = nil
+					end
+
+					if pressed then
+						if wasHeld then
+							if blockedPresses[bindName] then
+								if self.InputBufferEnabled and _Buffered and _BufferedBindName == bindName then
+									_BufferedVariant = if InputType ~= Enum.InputActionType.Bool then variant else nil
+								end
+								return
+							end
+
+							if _ActiveBindName == bindName then
+								if self.Hold then
+									fire(activeValue, true)
+								elseif _ToggleState then
+									fire(activeValue, true)
+								end
+								return
+							end
+
+							if self.InputBufferEnabled and _Buffered and _BufferedBindName == bindName then
+								_BufferedVariant = if InputType ~= Enum.InputActionType.Bool then variant else nil
+							end
+							return
+						end
+
 						if _ActiveBindName ~= nil and _ActiveBindName ~= bindName then
 							if self.InputBufferEnabled then
 								_Buffered = true
@@ -398,6 +560,13 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 
 						if isCooldownActive() then
 							_TapCount = 0
+							if self.InputBufferEnabled then
+								_Buffered = true
+								_BufferedTime = now
+								_BufferedBindName = bindName
+								_BufferedKey = keyEnum
+								_BufferedVariant = if InputType ~= Enum.InputActionType.Bool then variant else nil
+							end
 							fire(inactiveValue, true)
 							blockedPresses[bindName] = true
 							return
@@ -482,6 +651,8 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 			stateConnections[child.Name]:Disconnect()
 			stateConnections[child.Name] = nil
 		end
+		heldBinds[child.Name] = nil
+		blockedPresses[child.Name] = nil
 	end)
 
 	local rebuilding = false
@@ -496,55 +667,57 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 
 			for _, diff in diffs do
 				if diff.ChangeType == "Added" then
-					local binding = instanceSetup(diff.BindName, InputType, InputContext)
 					if diff.BindName == "UIButton" then
-						if diff.UIButton then
-							binding.UIButton = diff.UIButton
+						if not InputContext:FindFirstChild("UIButton") then
+							instanceSetup("UIButton", InputType, InputContext)
 						end
-						if diff.UIModifier then
-							binding.UIModifier = diff.UIModifier
-						end
+						syncUIBinding()
 					else
+						local binding = instanceSetup(diff.BindName, InputType, InputContext)
 						binding.KeyCode = diff.NewKeyCode or Enum.KeyCode.None
 						binding.Name = getNameForBinding(binding.KeyCode) .. "Binding"
 						binding.PrimaryModifier = diff.NewModifiers.PrimaryModifier
 						binding.SecondaryModifier = diff.NewModifiers.SecondaryModifier
+						binding.DisplayName = diff.DisplayName or ""
+						if diff.DisplayImage then
+							binding.DisplayImage = diff.DisplayImage
+						end
+						binding.Type = diff.BindingType or Enum.InputBindingType.Automatic
+						if diff.BindName == MainName then
+							applyCompositeDirections(binding)
+						end
+						applyBindingProperties(binding)
 					end
-					binding.DisplayName = diff.DisplayName or ""
-					if diff.DisplayImage then
-						binding.DisplayImage = diff.DisplayImage
-					end
-					binding.Type = diff.BindingType or Enum.InputBindingType.Automatic
-					applyBindingProperties(binding)
 
 				elseif diff.ChangeType == "Modified" then
-					local action = InputContext:FindFirstChild(diff.BindName)
-					if action and action:IsA("InputAction") then
-						local binding = action:FindFirstChildOfClass("InputBinding")
-						if binding then
-							if diff.BindName == "UIButton" then
-								if diff.UIButton then
-									binding.UIButton = diff.UIButton
-								end
-								if diff.UIModifier then
-									binding.UIModifier = diff.UIModifier
-								end
-							else
+					if diff.BindName == "UIButton" then
+						syncUIBinding()
+					else
+						local action = InputContext:FindFirstChild(diff.BindName)
+						if action and action:IsA("InputAction") then
+							local binding = action:FindFirstChildOfClass("InputBinding")
+							if binding then
 								if diff.NewKeyCode then
 									binding.KeyCode = diff.NewKeyCode
 									binding.Name = getNameForBinding(binding.KeyCode) .. "Binding"
 								end
 								binding.PrimaryModifier = diff.NewModifiers.PrimaryModifier
 								binding.SecondaryModifier = diff.NewModifiers.SecondaryModifier
+								if diff.DisplayName ~= nil then binding.DisplayName = diff.DisplayName end
+								if diff.DisplayImage ~= nil then binding.DisplayImage = diff.DisplayImage end
+								if diff.BindingType ~= nil then binding.Type = diff.BindingType end
+								if diff.BindName == MainName then
+									applyCompositeDirections(binding)
+								end
+								applyBindingProperties(binding)
 							end
-							if diff.DisplayName ~= nil then binding.DisplayName = diff.DisplayName end
-							if diff.DisplayImage ~= nil then binding.DisplayImage = diff.DisplayImage end
-							if diff.BindingType ~= nil then binding.Type = diff.BindingType end
-							applyBindingProperties(binding)
 						end
 					end
 
 				elseif diff.ChangeType == "Removed" then
+					if _ActiveBindName == diff.BindName then
+						deactivateActiveState()
+					end
 					instanceDeletion(diff.BindName, InputContext)
 				end
 			end
@@ -577,6 +750,12 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 
 	function self:SetHold(bool: boolean)
 		self.Hold = bool
+		if bool and _ToggleState and _ActiveBindName == nil then
+			_ToggleState = false
+			if self.Active ~= variantBaseValue then
+				fire(variantBaseValue, false)
+			end
+		end
 	end
 
 	function self:SetUIButton(button: GuiButton?)
@@ -585,24 +764,20 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 			uiButtonDestroyConn = nil
 		end
 
+		if button == nil and _ActiveBindName == "UIButton" then
+			heldBinds["UIButton"] = nil
+			deactivateActiveState()
+		end
+
 		self.UIButton = button
 		BindUtils.SetUIButton(self.Binds, "UIButton", button)
-		local uiAction = InputContext and InputContext:FindFirstChild("UIButton")
-		if uiAction then
-			local binding = uiAction:FindFirstChildOfClass("InputBinding")
-			if binding and button then
-				binding.UIButton = button
-			end
+		if _PrevBinds.UIButton then
+			BindUtils.SetUIButton(_PrevBinds, "UIButton", button)
 		end
+		syncUIBinding()
 
 		if button then
 			uiButtonDestroyConn = button.Destroying:Connect(function()
-				if _ActiveBindName == "UIButton" then
-					_ActiveBindName = nil
-					_ActiveMainKey = Enum.KeyCode.None
-					_ToggleState = false
-					fire(variantBaseValue, false)
-				end
 				self:SetUIButton(nil)
 			end)
 		end
@@ -616,13 +791,10 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 
 		self.UIModifier = button
 		BindUtils.SetUIModifier(self.Binds, "UIButton", button)
-		local uiAction = InputContext and InputContext:FindFirstChild("UIButton")
-		if uiAction then
-			local binding = uiAction:FindFirstChildOfClass("InputBinding")
-			if binding and button then
-				binding.UIModifier = button
-			end
+		if _PrevBinds.UIButton then
+			BindUtils.SetUIModifier(_PrevBinds, "UIButton", button)
 		end
+		syncUIBinding()
 
 		if button then
 			uiModifierDestroyConn = button.Destroying:Connect(function()
@@ -681,27 +853,8 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:SetEnabled(enabled: boolean)
-		if self.Enabled == enabled then return end
-		self.Enabled = enabled
-
-		if not enabled then
-			self.Active = variantBaseValue
-			_ActiveBindName = nil
-			_ActiveMainKey = Enum.KeyCode.None
-			_ToggleState = false
-			_Buffered = false
-			_BufferedBindName = nil
-			_BufferedKey = Enum.KeyCode.None
-			_BufferedVariant = nil
-			_TapCount = 0
-			table.clear(blockedPresses)
-			self.Activated:Fire(variantBaseValue, false)
-			self.Ended:Fire(variantBaseValue, false)
-		end
-
-		if InputContext then
-			InputContext.Enabled = enabled
-		end
+		_ManualEnabled = enabled
+		updateEffectiveEnabled()
 	end
 
 	function self:IsEnabled(): boolean
@@ -844,9 +997,23 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:ClearBinds()
+		self:SetUIButton(nil)
+		self:SetUIModifier(nil)
+		_CompositeDirections.Up = Enum.KeyCode.None
+		_CompositeDirections.Down = Enum.KeyCode.None
+		_CompositeDirections.Left = Enum.KeyCode.None
+		_CompositeDirections.Right = Enum.KeyCode.None
+		_CompositeDirections.Forward = Enum.KeyCode.None
+		_CompositeDirections.Backward = Enum.KeyCode.None
+		local mainAction = InputContext and InputContext:FindFirstChild(MainName)
+		local targetBinding = mainAction and mainAction:FindFirstChildOfClass("InputBinding")
+		if targetBinding then
+			applyCompositeDirections(targetBinding)
+		end
+		table.clear(heldBinds)
+		table.clear(blockedPresses)
+		deactivateActiveState()
 		BindUtils.ResetBinds(self.Binds)
-		self.UIButton = nil
-		self.UIModifier = nil
 		rebuild()
 	end
 
@@ -889,7 +1056,7 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		end
 
 		local mainBind = self.Binds[MainName]
-		if mainBind and mainBind.KeyCode == Enum.KeyCode.None then
+		if mainBind and mainBind.KeyCode == Enum.KeyCode.None and not hasCompositeDirections() then
 			BindUtils.SetKeyCode(self.Binds, MainName, keyEnum)
 			BindUtils.SetModifiers(self.Binds, MainName, pmEnum, smEnum)
 			if DisplayName ~= nil then BindUtils.SetDisplayName(self.Binds, MainName, DisplayName) end
@@ -922,7 +1089,34 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:SetAllBinds(Binds: Binds)
-		self.Binds = BindUtils.Clone(Binds)
+		local cloned = BindUtils.Clone(Binds)
+		if not cloned.MainAction then
+			cloned.MainAction = {
+				KeyCode = Enum.KeyCode.None,
+				PrimaryModifier = Enum.KeyCode.None,
+				SecondaryModifier = Enum.KeyCode.None,
+				UIButton = nil,
+				UIModifier = nil,
+				DisplayName = "",
+				DisplayImage = nil,
+				Type = Enum.InputBindingType.Automatic,
+			}
+		end
+		if not cloned.UIButton then
+			cloned.UIButton = {
+				KeyCode = Enum.KeyCode.None,
+				PrimaryModifier = Enum.KeyCode.None,
+				SecondaryModifier = Enum.KeyCode.None,
+				UIButton = nil,
+				UIModifier = nil,
+				DisplayName = "",
+				DisplayImage = nil,
+				Type = Enum.InputBindingType.Automatic,
+			}
+		end
+		self.Binds = cloned
+		self:SetUIButton(cloned.UIButton.UIButton)
+		self:SetUIModifier(cloned.UIButton.UIModifier)
 		rebuild()
 	end
 
@@ -951,6 +1145,12 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 			if bindName == "UIButton" or bind.KeyCode ~= keyCode then continue end
 
 			if not BindUtils.Matches(bind, keyCode, primary, secondary) then continue end
+
+			heldBinds[bindName] = nil
+			blockedPresses[bindName] = nil
+			if _ActiveBindName == bindName then
+				deactivateActiveState()
+			end
 
 			if bindName == MainName then
 				BindUtils.ResetKeyCode(self.Binds, MainName)
@@ -984,6 +1184,12 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 
 			if not BindUtils.Matches(bind, oldKeyCode, oldPrimary, oldSecondary) then continue end
 
+			if _ActiveBindName == bindName and oldKeyCode ~= newKeyCode then
+				heldBinds[bindName] = nil
+				blockedPresses[bindName] = nil
+				deactivateActiveState()
+			end
+
 			BindUtils.SetKeyCode(self.Binds, bindName, newKeyCode)
 			BindUtils.SetModifiers(self.Binds, bindName, newMods.PrimaryModifier, newMods.SecondaryModifier)
 			rebuild()
@@ -992,11 +1198,13 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:SetDisplayName(mainKey: supposedKeyCode, displayName: string): boolean
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return false end
 
 		BindUtils.SetDisplayName(self.Binds, bindName, displayName)
+		if _PrevBinds[bindName] then
+			BindUtils.SetDisplayName(_PrevBinds, bindName, displayName)
+		end
 
 		local action = InputContext and InputContext:FindFirstChild(bindName)
 		if action and action:IsA("InputAction") then
@@ -1011,8 +1219,7 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:GetDisplayName(mainKey: supposedKeyCode): string?
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return nil end
 
 		local bind = self.Binds[bindName]
@@ -1036,11 +1243,13 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:SetDisplayImage(mainKey: supposedKeyCode, displayImage: Content): boolean
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return false end
 
 		BindUtils.SetDisplayImage(self.Binds, bindName, displayImage)
+		if _PrevBinds[bindName] then
+			BindUtils.SetDisplayImage(_PrevBinds, bindName, displayImage)
+		end
 
 		local action = InputContext and InputContext:FindFirstChild(bindName)
 		if action and action:IsA("InputAction") then
@@ -1054,8 +1263,7 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:GetDisplayImage(mainKey: supposedKeyCode): Content?
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return nil end
 
 		local bind = self.Binds[bindName]
@@ -1075,11 +1283,13 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:SetBindingType(mainKey: supposedKeyCode, bindingType: Enum.InputBindingType): boolean
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return false end
 
 		BindUtils.SetBindingType(self.Binds, bindName, bindingType)
+		if _PrevBinds[bindName] then
+			BindUtils.SetBindingType(_PrevBinds, bindName, bindingType)
+		end
 
 		local action = InputContext and InputContext:FindFirstChild(bindName)
 		if action and action:IsA("InputAction") then
@@ -1093,8 +1303,7 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	end
 
 	function self:GetBindingType(mainKey: supposedKeyCode): Enum.InputBindingType?
-		local keyCode = convertStrToEnumKeycode(mainKey)
-		local bindName = getBindNameFromKeyCode(keyCode, self.Binds)
+		local bindName = getBindNameFromKeyOrName(mainKey, self.Binds)
 		if not bindName then return nil end
 
 		local bind = self.Binds[bindName]
@@ -1123,16 +1332,18 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 	)
 		if InputType == Enum.InputActionType.Bool or InputType == Enum.InputActionType.ViewportPosition then return end
 
+		_CompositeDirections.Up = convertStrToEnumKeycode(up)
+		_CompositeDirections.Down = convertStrToEnumKeycode(down)
+		_CompositeDirections.Left = convertStrToEnumKeycode(left)
+		_CompositeDirections.Right = convertStrToEnumKeycode(right)
+		_CompositeDirections.Forward = convertStrToEnumKeycode(forward)
+		_CompositeDirections.Backward = convertStrToEnumKeycode(backward)
+
 		local mainAction = InputContext and InputContext:FindFirstChild(MainName)
 		local targetBinding = mainAction and mainAction:FindFirstChildOfClass("InputBinding")
 		if not targetBinding then return end
 
-		targetBinding.Up = convertStrToEnumKeycode(up)
-		targetBinding.Down = convertStrToEnumKeycode(down)
-		targetBinding.Left = convertStrToEnumKeycode(left)
-		targetBinding.Right = convertStrToEnumKeycode(right)
-		targetBinding.Forward = convertStrToEnumKeycode(forward)
-		targetBinding.Backward = convertStrToEnumKeycode(backward)
+		applyCompositeDirections(targetBinding)
 	end
 
 	function self:GetCompositeDirections(): {
@@ -1146,35 +1357,36 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		local mainAction = InputContext and InputContext:FindFirstChild(MainName)
 		local targetBinding = mainAction and mainAction:FindFirstChildOfClass("InputBinding")
 		if not targetBinding then
-			return {
-				Up = Enum.KeyCode.None,
-				Down = Enum.KeyCode.None,
-				Left = Enum.KeyCode.None,
-				Right = Enum.KeyCode.None,
-				Forward = Enum.KeyCode.None,
-				Backward = Enum.KeyCode.None,
-			}
+			return table.clone(_CompositeDirections)
 		end
 
 		return {
-			Up = targetBinding.Up or Enum.KeyCode.None,
-			Down = targetBinding.Down or Enum.KeyCode.None,
-			Left = targetBinding.Left or Enum.KeyCode.None,
-			Right = targetBinding.Right or Enum.KeyCode.None,
-			Forward = targetBinding.Forward or Enum.KeyCode.None,
-			Backward = targetBinding.Backward or Enum.KeyCode.None,
+			Up = targetBinding.Up or _CompositeDirections.Up,
+			Down = targetBinding.Down or _CompositeDirections.Down,
+			Left = targetBinding.Left or _CompositeDirections.Left,
+			Right = targetBinding.Right or _CompositeDirections.Right,
+			Forward = targetBinding.Forward or _CompositeDirections.Forward,
+			Backward = targetBinding.Backward or _CompositeDirections.Backward,
 		}
 	end
 
 	function self:SetCompositeModifiers(PrimaryModifier: supposedKeyCode?, SecondaryModifier: supposedKeyCode?)
 		if InputType == Enum.InputActionType.Bool or InputType == Enum.InputActionType.ViewportPosition then return end
 
+		local pmEnum = convertStrToEnumKeycode(PrimaryModifier)
+		local smEnum = convertStrToEnumKeycode(SecondaryModifier)
+
+		BindUtils.SetModifiers(self.Binds, MainName, pmEnum, smEnum)
+		if _PrevBinds[MainName] then
+			BindUtils.SetModifiers(_PrevBinds, MainName, pmEnum, smEnum)
+		end
+
 		local mainAction = InputContext and InputContext:FindFirstChild(MainName)
 		local targetBinding = mainAction and mainAction:FindFirstChildOfClass("InputBinding")
 		if not targetBinding then return end
 
-		targetBinding.PrimaryModifier = convertStrToEnumKeycode(PrimaryModifier)
-		targetBinding.SecondaryModifier = convertStrToEnumKeycode(SecondaryModifier)
+		targetBinding.PrimaryModifier = pmEnum
+		targetBinding.SecondaryModifier = smEnum
 	end
 
 	function self:GetCompositeModifiers(): {
@@ -1184,9 +1396,10 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		local mainAction = InputContext and InputContext:FindFirstChild(MainName)
 		local targetBinding = mainAction and mainAction:FindFirstChildOfClass("InputBinding")
 		if not targetBinding then
+			local mainBind = self.Binds[MainName]
 			return {
-				PrimaryModifier = Enum.KeyCode.None,
-				SecondaryModifier = Enum.KeyCode.None,
+				PrimaryModifier = if mainBind then mainBind.PrimaryModifier else Enum.KeyCode.None,
+				SecondaryModifier = if mainBind then mainBind.SecondaryModifier else Enum.KeyCode.None,
 			}
 		end
 
@@ -1253,6 +1466,8 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 			conn:Disconnect()
 		end
 		table.clear(stateConnections)
+		table.clear(heldBinds)
+		table.clear(blockedPresses)
 
 		if childAddedConn then
 			childAddedConn:Disconnect()
@@ -1297,12 +1512,19 @@ function IIAS.new(name: string, inputType: Enum.InputActionType?): BindingObject
 		self.Cooldown.Began:DisconnectAll()
 		self.Cooldown.Completed:DisconnectAll()
 
+		bindContextSetters[name] = nil
 		activeBinds[name] = nil
 
 		return true
 	end
 
+	bindContextSetters[name] = function(contextEnabled: boolean)
+		_ContextEnabled = contextEnabled
+		updateEffectiveEnabled()
+	end
+
 	activeBinds[name] = self
+	evaluateActionContexts(name)
 	return self
 end
 
@@ -1317,21 +1539,6 @@ end
 
 function IIAS.getAll(): { [string]: BindingObject }
 	return table.clone(activeBinds)
-end
-
-local function evaluateActionContexts(actionName: string)
-	local obj = IIAS.get(actionName)
-	if not obj then return end
-
-	local shouldEnable = true
-	for _, ctx in IIAS.contextedBinds do
-		if ctx.Members[actionName] and not ctx.Enabled then
-			shouldEnable = false
-			break
-		end
-	end
-
-	obj:SetEnabled(shouldEnable)
 end
 
 function IIAS.newContext(name: string)

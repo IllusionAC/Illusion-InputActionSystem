@@ -282,45 +282,42 @@ end
 			continue
 		end
 
-		local entryDiff = {}
+		local entryChanged = false
 
 		if name == "UIButton" then
-			if baseBind.UIButton ~= compareBind.UIButton then
-				entryDiff.UIButton = compareBind.UIButton
-			end
-
-			if baseBind.UIModifier ~= compareBind.UIModifier then
-				entryDiff.UIModifier = compareBind.UIModifier
+			if baseBind.UIButton ~= compareBind.UIButton or baseBind.UIModifier ~= compareBind.UIModifier then
+				entryChanged = true
 			end
 		else
-			if baseBind.KeyCode ~= compareBind.KeyCode then
-				entryDiff.KeyCode = compareBind.KeyCode
-			end
-
-			if baseBind.PrimaryModifier ~= compareBind.PrimaryModifier then
-				entryDiff.PrimaryModifier = compareBind.PrimaryModifier
-			end
-
-			if baseBind.SecondaryModifier ~= compareBind.SecondaryModifier then
-				entryDiff.SecondaryModifier = compareBind.SecondaryModifier
+			if
+				baseBind.KeyCode ~= compareBind.KeyCode
+				or baseBind.PrimaryModifier ~= compareBind.PrimaryModifier
+				or baseBind.SecondaryModifier ~= compareBind.SecondaryModifier
+			then
+				entryChanged = true
 			end
 		end
 
-		if baseBind.DisplayName ~= compareBind.DisplayName then
-			entryDiff.DisplayName = compareBind.DisplayName
+		if
+			baseBind.DisplayName ~= compareBind.DisplayName
+			or baseBind.DisplayImage ~= compareBind.DisplayImage
+			or baseBind.Type ~= compareBind.Type
+		then
+			entryChanged = true
 		end
 
-		if baseBind.DisplayImage ~= compareBind.DisplayImage then
-			entryDiff.DisplayImage = compareBind.DisplayImage
-		end
-
-		if baseBind.Type ~= compareBind.Type then
-			entryDiff.Type = compareBind.Type
-		end
-
-		if next(entryDiff) ~= nil then
+		if entryChanged then
 			hasDifferences = true
-			differences[name] = entryDiff
+			differences[name] = {
+				KeyCode = compareBind.KeyCode,
+				PrimaryModifier = compareBind.PrimaryModifier,
+				SecondaryModifier = compareBind.SecondaryModifier,
+				UIButton = compareBind.UIButton,
+				UIModifier = compareBind.UIModifier,
+				DisplayName = compareBind.DisplayName,
+				DisplayImage = compareBind.DisplayImage,
+				Type = compareBind.Type,
+			}
 		end
 	end
 
@@ -391,18 +388,14 @@ end
 		local bind = target[name]
 
 		if name == "UIButton" then
-			if diff.UIButton ~= nil or diff == differences[name] then
-				if bind.UIButton ~= diff.UIButton then
-					bind.UIButton = diff.UIButton
-					changed = true
-				end
+			if bind.UIButton ~= diff.UIButton then
+				bind.UIButton = diff.UIButton
+				changed = true
 			end
 
-			if diff.UIModifier ~= nil or diff == differences[name] then
-				if bind.UIModifier ~= diff.UIModifier then
-					bind.UIModifier = diff.UIModifier
-					changed = true
-				end
+			if bind.UIModifier ~= diff.UIModifier then
+				bind.UIModifier = diff.UIModifier
+				changed = true
 			end
 		else
 			if diff.KeyCode ~= nil and bind.KeyCode ~= diff.KeyCode then
@@ -426,7 +419,7 @@ end
 			changed = true
 		end
 
-		if diff.DisplayImage ~= nil and bind.DisplayImage ~= diff.DisplayImage then
+		if bind.DisplayImage ~= diff.DisplayImage then
 			bind.DisplayImage = diff.DisplayImage
 			changed = true
 		end
@@ -513,10 +506,10 @@ end
 					SecondaryModifier = Enum.KeyCode.None,
 				},
 
-				UIButton = if diff.UIButton ~= nil then diff.UIButton else (baseBind and baseBind.UIButton),
-				UIModifier = if diff.UIModifier ~= nil then diff.UIModifier else (baseBind and baseBind.UIModifier),
+				UIButton = diff.UIButton,
+				UIModifier = diff.UIModifier,
 				DisplayName = if diff.DisplayName ~= nil then diff.DisplayName else (baseBind and baseBind.DisplayName),
-				DisplayImage = if diff.DisplayImage ~= nil then diff.DisplayImage else (baseBind and baseBind.DisplayImage),
+				DisplayImage = diff.DisplayImage,
 				BindingType = if diff.Type ~= nil then diff.Type else (baseBind and baseBind.Type),
 			})
 			continue
@@ -619,7 +612,7 @@ end
 			UIButton = nil,
 			UIModifier = nil,
 			DisplayName = if diff.DisplayName ~= nil then diff.DisplayName else baseBind.DisplayName,
-			DisplayImage = if diff.DisplayImage ~= nil then diff.DisplayImage else baseBind.DisplayImage,
+			DisplayImage = diff.DisplayImage,
 			BindingType = if diff.Type ~= nil then diff.Type else baseBind.Type,
 		})
 	end
