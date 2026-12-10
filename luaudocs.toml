@@ -12,7 +12,7 @@ branch = "main"
 accent = "#0088ff"
 heroGradient = { light = ["#0066ee", "#00a870"], dark = ["#3399ff", "#00e699"] }
 logo = "/logo.png"
-footer = { message = "Released under the MIT License.", copyright = "Copyright © IllusionAC" }
+footer = { message = "Released under the MIT License.", copyright = "Copyright © Illusion" }
 
 [api]
 includePrivate = false
