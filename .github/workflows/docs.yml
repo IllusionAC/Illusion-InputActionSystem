@@ -1,0 +1,57 @@
+name: Docs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  LUAUDOCS_VERSION: latest
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - id: luaudocs
+        run: echo "version=$(npm view "luaudocs@${LUAUDOCS_VERSION}" version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/luaudocs
+            .luaudocs/node_modules
+          key: ${{ runner.os }}-luaudocs-${{ steps.luaudocs.outputs.version }}
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: npx --yes "luaudocs@${LUAUDOCS_VERSION}" build --url "$PAGES_BASE_URL" --strict
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ".luaudocs/.vitepress/dist"
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

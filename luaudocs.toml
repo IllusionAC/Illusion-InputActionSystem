@@ -1,0 +1,23 @@
+title = "IIAS"
+description = "Native-first, low-bloat Roblox Input Action System framework with DataStore serialization and experimental Server Authority support."
+
+[source]
+entries = { IIAS = "src", IIASServerAuthority = "experimental/server-authority/src" }
+
+[repo]
+url = "https://github.com/IllusionAC/Illusion-InputActionSystem"
+branch = "main"
+
+[site]
+accent = "#0088ff"
+heroGradient = { light = ["#0066ee", "#00a870"], dark = ["#3399ff", "#00e699"] }
+logo = "/logo.png"
+footer = { message = "Released under the MIT License.", copyright = "Copyright © IllusionAC" }
+
+[api]
+includePrivate = false
+linkRobloxTypes = true
+reportUndocumented = true
+
+[docs]
+url = "https://illusionac.github.io/Illusion-InputActionSystem/"

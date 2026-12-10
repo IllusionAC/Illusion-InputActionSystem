@@ -1,9 +1,9 @@
 [package]
 name = "illusionac/illusion-inputactionsystem"
-version = "1.2.5"
+version = "2.0.0"
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
-description = "Illusion's InputActionSystem - A modular input & keybind management library for Roblox"
+description = "Illusion's InputActionSystem (IIAS v2.0) — Native-first, low-bloat Roblox Input Action System framework with DataStore serialization"
 license = "MIT"
 authors = ["Illusion <github.com/IllusionAC>"]
 include = [
@@ -12,6 +12,7 @@ include = [
     "default.project.json",
     "wally.toml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
 ]
 

@@ -12,3 +12,8 @@ profile.svg
 
 # Time trace
 trace.json
+
+# Rojo / build artifacts
+sourcemap.json
+*.rbxm
+*.rbxmx

@@ -1,0 +1,5 @@
+/* IIAS subtle styling refinements on top of LuauDocs Material 3 Expressive theme */
+.VPHero .image-src {
+	max-width: 240px;
+	border-radius: 16px;
+}
