@@ -137,7 +137,7 @@ end
 local function collectActionBindings(action: InputAction): { [string]: SATypes.SASerializedBinding }
 	local out: { [string]: SATypes.SASerializedBinding } = {}
 	for _, child in action:GetChildren() do
-		if child:IsA("InputBinding") and child.Type ~= Enum.InputBindingType.Scriptable and child.UIButton == nil then
+		if child:IsA("InputBinding") and child.Type ~= Enum.InputBindingType.Scriptable and not child.UIButton then
 			out[child.Name] = serializeBinding(child, action.Type)
 		end
 	end

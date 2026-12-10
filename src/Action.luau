@@ -1009,7 +1009,7 @@ function Action.ResetToDefaults(self: Action)
 	self:_syncEnabled()
 
 	for _, child in self.Instance:GetChildren() do
-		if child:IsA("InputBinding") and child.Name ~= SCRIPTABLE_SLOT and child.UIButton == nil then
+		if child:IsA("InputBinding") and child.Name ~= SCRIPTABLE_SLOT and not child.UIButton then
 			child:Destroy()
 		end
 	end

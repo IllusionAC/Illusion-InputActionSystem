@@ -1,0 +1,6 @@
+interface:
+  display_name: "IIAS — Illusion's InputActionSystem"
+  short_description: "IIAS 2.0.0+ native-first Roblox Input Action System (InputContext/InputAction/InputBinding/InputActionLabel), gameplay mechanics, DataStore serialization, conflict resolution, rebinding, and experimental Server Authority"
+  default_prompt: "Use $iias to build, adopt, review, debug, migrate (CAS/UIS or IIAS v1.x -> v2.0), or test Roblox input systems with IIAS 2.0.0+, native IAS, and experimental IIASServerAuthority in --!strict Luau."
+policy:
+  allow_implicit_invocation: true

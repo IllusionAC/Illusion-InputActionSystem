@@ -17,3 +17,6 @@ trace.json
 sourcemap.json
 *.rbxm
 *.rbxmx
+
+# Generated folder from the python skill.md tests
+__pycache__

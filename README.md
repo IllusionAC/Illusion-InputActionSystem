@@ -75,6 +75,16 @@ rojo build experimental/server-authority/default.project.json -o IIASServerAutho
 
 ---
 
+## AI Agent Skill
+
+An official Agent Skill covering **IIAS v2.0**, native Roblox **IAS**, and experimental **Server Authority** (with a static Luau audit CLI and benchmark test suite) ships in [`skills/iias/`](skills/iias/README.md):
+
+```bash
+npx skills add IllusionAC/Illusion-InputActionSystem
+```
+
+---
+
 ## Documentation
 
 Full guides and generated API references are powered by **[LuauDocs](https://luaudocs.kohl.gg/)** and deployed via GitHub Pages:
