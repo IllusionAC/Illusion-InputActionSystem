@@ -112,7 +112,7 @@ IIAS.PopContext()            -- Menu disabled, Gameplay restored; manually disab
 - `action:GetBinding(slot): InputBinding?` / `action:GetBindings(): { [string]: InputBinding }` (excludes internal `__Scriptable` binding).
 - `action:BindUIButton(button?, modifier?, slot?)`: Creates/updates a touch `InputBinding` (default slot `"Touch"`), auto-detaching via `Destroying` listeners if `button` or `modifier` is destroyed.
 - `action:SetUIButtonEnabled(enabled: boolean)`: Temporarily disables/re-enables the attached `UIButton` binding without losing the button reference.
-- `action:SetEnabled(enabled: boolean)` / `action:IsEnabled(): boolean`: Manual enabled flag; effective enabled is `_manualEnabled and _contextEnabled`. Disabling cancels active charge/buffer/taps and fires `Ended` if active.
+- `action:SetEnabled(enabled: boolean)` / `action:IsEnabled(): boolean` / `action:IsManuallyEnabled(): boolean`: Manual enabled flag; effective enabled (`IsEnabled`) is `_manualEnabled and _contextEnabled`, while `IsManuallyEnabled` reads `_manualEnabled` independently of parent context state (used by `Serializer` and Settings UIs). Disabling cancels active charge/buffer/taps and fires `Ended` if active.
 - `action:Fire(value: InputValue)` / `action:ReleaseScriptable()`: Programmatically injects state through an auto-created internal `__Scriptable` (`Enum.InputBindingType.Scriptable`) binding — never calls deprecated `InputAction:Fire()`.
 - `action:ResetToDefaults()` / `action:Destroy(destroyInstance?: boolean)`
 

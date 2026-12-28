@@ -105,6 +105,7 @@ Keep it current: after changing the public surface, a doc comment, or a guide, r
 - [`Action:SetActive(active: boolean)`](src/Action.luau): Programmatically syncs the active state (useful for Toggle-mode UI close buttons so reopening does not require a double press).
 - [`Action:SetEnabled(enabled: boolean)`](src/Action.luau): Enables or disables this action independently of its parent [Context]'s enabled state.
 - [`Action:IsEnabled(): boolean`](src/Action.luau): Reports whether this action is effectively enabled (both the action and its [Context] are enabled).
+- [`Action:IsManuallyEnabled(): boolean`](src/Action.luau): Reports whether this action's own enabled flag is set, independent of its parent [Context]'s enabled state.
 - [`Action:SetHold(isHold: boolean)`](src/Action.luau): Switches between Hold mode (`true`) and Toggle mode (`false`).
 - [`Action:IsHold(): boolean`](src/Action.luau): Reports whether this action is in Hold mode (`true`) or Toggle mode (`false`).
 - [`Action:SetHoldDuration(seconds: number)`](src/Action.luau): Sets how many seconds the input must be held to activate (`0` disables hold-to-charge).

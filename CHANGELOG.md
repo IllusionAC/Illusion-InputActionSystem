@@ -2,6 +2,12 @@
 
 All notable changes to **Illusion's InputActionSystem (IIAS)** are documented here.
 
+## 2.0.2
+
+### Bug Fixes & API
+- **Fixed disabled-context export bug (#1):** `Serializer.ExportOverrides()` and `Serializer.ExportFull()` now compare and serialize each action's own manual enabled flag (`Action:IsManuallyEnabled()`) instead of the context-combined `Action:IsEnabled()`, preventing actions in temporarily disabled contexts (such as closed menus) from being saved as permanently disabled.
+- **Added `Action:IsManuallyEnabled()`:** Exposes an action's independent manual enabled state without factoring in its parent `Context`'s enabled state.
+
 ## 2.0.0
 
 ### Architecture & Core Redesign

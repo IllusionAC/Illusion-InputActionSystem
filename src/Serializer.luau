@@ -453,8 +453,9 @@ function Serializer.ExportOverrides(
 			local entry: Types.SerializedActionOverride = {}
 			local hasDiff = false
 
-			if action:IsEnabled() ~= defaults.Enabled then
-				entry.Enabled = action:IsEnabled()
+			local manualEnabled = action:IsManuallyEnabled()
+			if manualEnabled ~= defaults.Enabled then
+				entry.Enabled = manualEnabled
 				hasDiff = true
 			end
 
@@ -527,7 +528,7 @@ function Serializer.ExportFull(
 	for _, ctx in contexts do
 		for _, action in ctx:GetActions() do
 			overrides[action.Id] = {
-				Enabled = action:IsEnabled(),
+				Enabled = action:IsManuallyEnabled(),
 				Hold = action:IsHold(),
 				Bindings = action:_serializeCurrentBindings(),
 				UpdatedAt = action:_getUpdatedAt(),

@@ -182,4 +182,49 @@ return function(IIAS: any, t: any)
 		IIAS.DestroyAll(true)
 		root:Destroy()
 	end)
+
+	t.test("ExportOverrides and ExportFull serialize manual enabled flag, not disabled context state", function()
+		local root = makeTestRoot()
+		local menu = IIAS.CreateContext("Menu")
+		local confirm = menu:Action("Confirm", { Bindings = { Keyboard = "Return" } })
+		local optOut = menu:Action("OptOut", { Bindings = { Keyboard = "Backspace" } })
+		optOut:SetEnabled(false)
+
+		local closed = IIAS.CreateContext("ClosedMenu", { Enabled = false })
+		local closedAction = closed:Action("Back", { Bindings = { Keyboard = "Escape" } })
+
+		-- Disable Menu (e.g. menu closed when saving keybinds)
+		menu:SetEnabled(false)
+		t.expect(confirm:IsEnabled()).toBe(false)
+		t.expect(confirm:IsManuallyEnabled()).toBe(true)
+		t.expect(optOut:IsManuallyEnabled()).toBe(false)
+		t.expect(closedAction:IsEnabled()).toBe(false)
+		t.expect(closedAction:IsManuallyEnabled()).toBe(true)
+
+		local sparse = IIAS.ExportOverrides()
+		t.expect(sparse.Overrides["Menu/Confirm"]).toBe(nil)
+		t.expect(sparse.Overrides["ClosedMenu/Back"]).toBe(nil)
+		t.expect(sparse.Overrides["Menu/OptOut"]).toBeTruthy()
+		t.expect(sparse.Overrides["Menu/OptOut"].Enabled).toBe(false)
+
+		local full = IIAS.ExportFull()
+		t.expect(full.Overrides["Menu/Confirm"].Enabled).toBe(true)
+		t.expect(full.Overrides["ClosedMenu/Back"].Enabled).toBe(true)
+		t.expect(full.Overrides["Menu/OptOut"].Enabled).toBe(false)
+
+		-- Roundtrip both exports while contexts are disabled, then re-enable contexts
+		IIAS.ImportOverrides(sparse, { MergeByTimestamp = false })
+		IIAS.ImportOverrides(full, { MergeByTimestamp = false })
+		menu:SetEnabled(true)
+		closed:SetEnabled(true)
+
+		t.expect(confirm:IsEnabled()).toBe(true)
+		t.expect(confirm:IsManuallyEnabled()).toBe(true)
+		t.expect(closedAction:IsEnabled()).toBe(true)
+		t.expect(optOut:IsEnabled()).toBe(false)
+		t.expect(optOut:IsManuallyEnabled()).toBe(false)
+
+		IIAS.DestroyAll(true)
+		root:Destroy()
+	end)
 end

@@ -819,6 +819,11 @@ function Action.IsEnabled(self: Action): boolean
 	return self._manualEnabled and self._contextEnabled
 end
 
+--[[ Reports whether this action's own enabled flag is set, independent of its parent [Context]'s enabled state. ]]
+function Action.IsManuallyEnabled(self: Action): boolean
+	return self._manualEnabled
+end
+
 --[[ Switches between Hold mode (`true`) and Toggle mode (`false`). ]]
 function Action.SetHold(self: Action, isHold: boolean)
 	if self._hold == isHold then
