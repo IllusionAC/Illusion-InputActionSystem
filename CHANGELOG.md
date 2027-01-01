@@ -2,6 +2,11 @@
 
 All notable changes to **Illusion's InputActionSystem (IIAS)** are documented here.
 
+## 2.0.3
+
+### Maintenance
+- Updated license copyright year from 2026 to 2027.
+
 ## 2.0.2
 
 ### Bug Fixes & API

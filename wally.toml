@@ -1,6 +1,6 @@
 [package]
 name = "illusionac/illusion-inputactionsystem"
-version = "2.0.2"
+version = "2.0.3"
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
 description = "Illusion's InputActionSystem (IIAS v2.0) — Native-first, low-bloat Roblox Input Action System framework with DataStore serialization"
